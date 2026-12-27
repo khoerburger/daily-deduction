@@ -149,21 +149,42 @@
     color: var(--rust);
   }
 
+  button {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 13.5px;
+    border: none;
+    border-radius: 3px;
+    padding: 11px 18px;
+    cursor: pointer;
+    transition: transform 0.08s ease, filter 0.12s ease;
+  }
+  button:active { transform: scale(0.97); }
+
   /* ---------- Clues ---------- */
   .clues {
     list-style: none;
     margin: 0;
     padding: 6px 0 14px;
   }
-  .clues li {
+  .clues li { border-bottom: 1px solid var(--line-paper); }
+  .clues li:last-child { border-bottom: none; }
+  .clue {
     display: flex;
     gap: 12px;
-    padding: 11px 22px;
-    border-bottom: 1px solid var(--line-paper);
+    width: 100%;
+    padding: 12px 22px;
+    background: none;
+    border-radius: 0;
+    color: inherit;
+    text-align: left;
+    font-weight: 400;
     font-size: 14.5px;
     line-height: 1.45;
   }
-  .clues li:last-child { border-bottom: none; }
+  .clue:active { transform: none; }
+  .clue.used { opacity: 0.5; }
+  .clue.used .txt { text-decoration: line-through; }
   .clues .idx {
     font-family: 'JetBrains Mono', monospace;
     font-weight: 700;
@@ -174,16 +195,6 @@
 
   /* ---------- Evidence grid ---------- */
   .grid-wrap { padding: 18px 22px 22px; }
-  .section-label {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--rust);
-    margin: 18px 0 8px;
-  }
-  .section-label:first-child { margin-top: 0; }
-
   table.grid {
     border-collapse: collapse;
     width: 100%;
@@ -212,18 +223,33 @@
     background: var(--paper-2);
     white-space: nowrap;
   }
+  table.grid tr.band th {
+    text-align: left;
+    padding: 8px;
+    color: var(--rust);
+    background: var(--paper);
+    letter-spacing: 0.1em;
+  }
+  table.grid td.slot { width: 17%; }
   .cell {
-    width: 42px;
-    height: 38px;
-    cursor: pointer;
+    display: block;
+    width: 100%;
+    height: 44px;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    color: inherit;
     font-size: 17px;
     font-weight: 700;
     user-select: none;
-    transition: background 0.12s ease;
+    touch-action: manipulation;
   }
-  .cell:hover { background: rgba(192,138,62,0.14); }
+  .cell:active { transform: none; }
+  @media (hover: hover) { .cell:hover { background: rgba(192,138,62,0.14); } }
   .cell.mark-x { color: var(--rust); }
+  .cell.auto { opacity: 0.45; }
   .cell.mark-o { color: var(--forest); background: rgba(63,107,74,0.12); }
+  .cell:focus-visible, .clue:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
 
   /* ---------- Controls ---------- */
   .controls {
@@ -232,17 +258,6 @@
     flex-wrap: wrap;
     margin-top: 18px;
   }
-  button {
-    font-family: 'Inter', sans-serif;
-    font-weight: 600;
-    font-size: 13.5px;
-    border: none;
-    border-radius: 3px;
-    padding: 11px 18px;
-    cursor: pointer;
-    transition: transform 0.08s ease, filter 0.12s ease;
-  }
-  button:active { transform: scale(0.97); }
   .btn-primary { background: var(--ink); color: var(--paper); }
   .btn-primary:hover { filter: brightness(1.25); }
   .btn-ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); }
@@ -294,7 +309,7 @@
     <div class="card">
       <div class="card-head">
         <h2>Evidence Board</h2>
-        <span class="count">click a cell to mark</span>
+        <span class="count">tap a cell to mark</span>
       </div>
       <div class="grid-wrap" id="gridWrap"></div>
       <div class="controls" style="padding: 0 22px 22px;">
@@ -306,7 +321,7 @@
     </div>
   </div>
 
-  <footer>Four houses stand along Ledger Row. Deduce who lives where: mark ● for confirmed, ✕ for ruled out. A fresh case unlocks every day at midnight.</footer>
+  <footer>Four houses stand along Ledger Row. Tap a cell once for ✕ (ruled out), twice for ● (confirmed). Tap a clue to cross it off. A fresh case unlocks every day at midnight.</footer>
 </div>
 
 <script>
@@ -555,33 +570,48 @@ function renderClues() {
   list.innerHTML = '';
   currentPuzzle.clues.forEach((c, i) => {
     const li = document.createElement('li');
-    li.innerHTML = `<span class="idx">${i + 1}.</span><span>${c.text}</span>`;
+    const btn = document.createElement('button');
+    btn.className = 'clue';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.innerHTML = `<span class="idx">${i + 1}.</span><span class="txt">${c.text}</span>`;
+    btn.addEventListener('click', () => {
+      btn.setAttribute('aria-pressed', String(btn.classList.toggle('used')));
+    });
+    li.appendChild(btn);
     list.appendChild(li);
   });
   document.getElementById('clueCount').textContent = `${currentPuzzle.clues.length} clues`;
 }
 
+// True when a ● elsewhere in this row, or in this house's column for the same category, rules the cell out.
+function ruledOut(key, item, h) {
+  return marks[key][item].some((v, i) => v === 'o' && i !== h) ||
+    CATS[key].some((other) => other !== item && marks[key][other][h] === 'o');
+}
+
+function setStatus(text, cls) {
+  const status = document.getElementById('status');
+  status.textContent = text;
+  status.className = cls ? 'status ' + cls : 'status';
+}
+
 function renderGrid() {
   const wrap = document.getElementById('gridWrap');
   wrap.innerHTML = '';
+  const table = document.createElement('table');
+  table.className = 'grid';
+  const head = document.createElement('tr');
+  head.innerHTML = '<th scope="col">House</th>' +
+    Array.from({ length: N }, (_, h) => `<th scope="col">${h + 1}</th>`).join('');
+  table.appendChild(head);
+
   for (const key of CAT_KEYS) {
-    const label = document.createElement('div');
-    label.className = 'section-label';
-    label.textContent = CAT_LABELS[key];
-    wrap.appendChild(label);
+    const band = document.createElement('tr');
+    band.className = 'band';
+    band.innerHTML = `<th colspan="${N + 1}">${CAT_LABELS[key]}</th>`;
+    table.appendChild(band);
 
-    const table = document.createElement('table');
-    table.className = 'grid';
-    const thead = document.createElement('tr');
-    thead.appendChild(document.createElement('th'));
-    for (let h = 0; h < N; h++) {
-      const th = document.createElement('th');
-      th.textContent = `H${h + 1}`;
-      thead.appendChild(th);
-    }
-    table.appendChild(thead);
-
-    CATS[key].forEach((item) => {
+    for (const item of CATS[key]) {
       const tr = document.createElement('tr');
       const rowhead = document.createElement('td');
       rowhead.className = 'rowhead';
@@ -589,34 +619,44 @@ function renderGrid() {
       tr.appendChild(rowhead);
       for (let h = 0; h < N; h++) {
         const td = document.createElement('td');
-        td.className = 'cell';
-        td.dataset.cat = key;
-        td.dataset.item = item;
-        td.dataset.house = h;
-        updateCellVisual(td);
-        td.addEventListener('click', () => {
-          const cur = marks[key][item][h];
-          const next = cur === '' ? 'x' : cur === 'x' ? 'o' : '';
-          marks[key][item][h] = next;
-          updateCellVisual(td);
-          document.getElementById('status').textContent = '';
-          document.getElementById('status').className = 'status';
-        });
+        td.className = 'slot';
+        const btn = document.createElement('button');
+        btn.dataset.cat = key;
+        btn.dataset.item = item;
+        btn.dataset.house = h;
+        btn.addEventListener('click', () => tapCell(key, item, h));
+        td.appendChild(btn);
         tr.appendChild(td);
       }
       table.appendChild(tr);
-    });
-    wrap.appendChild(table);
+    }
   }
+  wrap.appendChild(table);
+  updateCells();
 }
 
-function updateCellVisual(td) {
-  const { cat, item, house } = td.dataset;
-  const v = marks[cat][item][house];
-  td.classList.remove('mark-x', 'mark-o');
-  if (v === 'x') { td.textContent = '✕'; td.classList.add('mark-x'); }
-  else if (v === 'o') { td.textContent = '●'; td.classList.add('mark-o'); }
-  else td.textContent = '';
+function tapCell(key, item, h) {
+  if (ruledOut(key, item, h)) {
+    setStatus('Already ruled out by a ●. Tap that ● to remove it first.', 'bad');
+    return;
+  }
+  const cur = marks[key][item][h];
+  marks[key][item][h] = cur === '' ? 'x' : cur === 'x' ? 'o' : '';
+  setStatus('');
+  updateCells();
+}
+
+function updateCells() {
+  document.querySelectorAll('#gridWrap button').forEach((btn) => {
+    const { cat, item } = btn.dataset;
+    const h = Number(btn.dataset.house);
+    const v = marks[cat][item][h];
+    const auto = v !== 'o' && ruledOut(cat, item, h);
+    const x = v === 'x' || auto;
+    btn.className = 'cell' + (v === 'o' ? ' mark-o' : x ? ' mark-x' : '') + (auto && v !== 'x' ? ' auto' : '');
+    btn.textContent = v === 'o' ? '●' : x ? '✕' : '';
+    btn.setAttribute('aria-label', `${item}, house ${h + 1}: ${v === 'o' ? 'confirmed' : x ? 'ruled out' : 'blank'}`);
+  });
 }
 
 function checkSolution() {
@@ -632,7 +672,7 @@ function checkSolution() {
     }
   }
   if (!complete) {
-    status.textContent = 'Mark exactly one ● per house in each grid to check your solution.';
+    status.textContent = 'Place a ● for every resident, occupation, and pet first.';
     status.className = 'status bad';
     return;
   }
@@ -662,7 +702,7 @@ function startDaily() {
 }
 
 document.getElementById('checkBtn').addEventListener('click', checkSolution);
-document.getElementById('clearBtn').addEventListener('click', () => { initMarks(); renderGrid(); document.getElementById('status').textContent = ''; document.getElementById('status').className = 'status'; });
+document.getElementById('clearBtn').addEventListener('click', () => { initMarks(); renderClues(); renderGrid(); setStatus(''); });
 document.getElementById('newCaseBtn').addEventListener('click', () => {
   loadPuzzle('practice-' + Math.random().toString(36).slice(2), false);
   document.getElementById('dateLabel').textContent = 'Practice case (not today\u2019s puzzle)';
