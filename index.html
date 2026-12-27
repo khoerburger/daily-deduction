@@ -161,6 +161,25 @@
   }
   button:active { transform: scale(0.97); }
 
+  button:disabled { cursor: default; opacity: 0.45; }
+  button:disabled:active { transform: none; }
+  [hidden] { display: none !important; }
+
+  /* ---------- Quick Question ---------- */
+  .quick { margin-bottom: 24px; }
+  .q-body { padding: 18px 22px 0; }
+  .q-prompt { margin: 0 0 12px; font-size: 16.5px; line-height: 1.5; max-width: 68ch; }
+  .q-lines { list-style: none; margin: 0 0 14px; padding: 0 0 0 14px; border-left: 3px solid var(--brass); font-size: 15px; line-height: 1.6; }
+  .q-lines li { margin-bottom: 5px; line-height: 1.45; }
+  .q-hint { margin: 0 0 12px; font-size: 13.5px; line-height: 1.45; opacity: 0.75; }
+  .q-form { display: flex; gap: 10px; }
+  .q-form.choices { flex-wrap: wrap; }
+  .q-choice { min-height: 44px; text-align: left; line-height: 1.35; }
+  .q-form .q-choice.right { opacity: 1; background: var(--forest); border-color: var(--forest); color: var(--paper); }
+  .q-input { width: 150px; min-width: 0; min-height: 44px; padding: 8px 12px; font: 600 16px 'Inter', sans-serif; color: var(--ink); background: #fff; border: 1.5px solid var(--ink); border-radius: 3px; }
+  .q-explain { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; max-width: 68ch; }
+  .q-controls { margin-top: 10px; padding: 0 22px 22px; }
+
   /* ---------- Clues ---------- */
   .clues {
     list-style: none;
@@ -297,6 +316,18 @@
     </div>
   </header>
 
+  <section class="card quick">
+    <div class="card-head">
+      <h2 id="quickHead">Quick Question</h2>
+      <span class="count" id="quickTitle"></span>
+    </div>
+    <div class="q-body" id="quickBody"></div>
+    <div class="controls q-controls">
+      <button class="btn-ghost" id="quickShow">Show Answer</button>
+      <button class="btn-ghost" id="quickNew">New Practice Question</button>
+    </div>
+  </section>
+
   <div class="board">
     <div class="card">
       <div class="card-head">
@@ -321,7 +352,7 @@
     </div>
   </div>
 
-  <footer>Four houses stand along Ledger Row. Tap a cell once for ✕ (ruled out), twice for ● (confirmed). Tap a clue to cross it off. A fresh case unlocks every day at midnight.</footer>
+  <footer>The Case: four houses stand along Ledger Row. Tap a cell once for ✕ (ruled out), twice for ● (confirmed). Tap a clue to cross it off. A new question and a new case unlock every day at midnight.</footer>
 </div>
 
 <script>
@@ -543,6 +574,436 @@ function generatePuzzle(seedStr) {
   return { solution, clues: shuffle(minimal, rand) };
 }
 
+/* ============ Quick Question ============ */
+// Each generator takes a random function and returns
+// { prompt, lines?, answer, choices?, hint?, explain, data }. `data` lets test.js re-solve it another way.
+const QQ_NAMES = ['Ada', 'Ben', 'Cleo', 'Dev', 'Esme', 'Finn', 'Gus', 'Hana'];
+const QQ_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
+function rint(rand, lo, hi) { return lo + Math.floor(rand() * (hi - lo + 1)); }
+function pick(rand, arr) { return arr[Math.floor(rand() * arr.length)]; }
+function listOf(a) { return a.length < 2 ? a.join('') : a.length === 2 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1]; }
+function an(n) { return n === 8 || n === 11 || n === 18 ? 'an' : 'a'; }
+function plural(n, one, many) { return `${n} ${n === 1 ? one : many || one + 's'}`; }
+
+function qSocks(rand) {
+  const [place, thing, colors] = pick(rand, [
+    ['A drawer', 'socks', ['black', 'white', 'red', 'blue', 'green']],
+    ['A bag', 'marbles', ['red', 'blue', 'green', 'yellow', 'clear']],
+    ['A tin', 'buttons', ['gold', 'silver', 'brown', 'black', 'white']],
+  ]);
+  const k = rint(rand, 2, 4);
+  const used = shuffle(colors, rand).slice(0, k);
+  const counts = used.map(() => rint(rand, 3, 10));
+  const total = counts.reduce((a, b) => a + b, 0);
+  const goal = pick(rand, ['pair', 'color', 'every']);
+  const intro = `${place} holds ${listOf(used.map((c, i) => `${counts[i]} ${c}`))} ${thing}. It is pitch black and you cannot tell them apart. What is the fewest you must pull out to be certain you have `;
+  if (goal === 'pair') return {
+    prompt: intro + 'two of the same color?', answer: k + 1, data: { goal, counts },
+    explain: `The worst luck is one of each color, which is ${k} ${thing}. The next one has to match one of them, so the answer is ${k + 1}. The number of each color does not matter.`,
+  };
+  if (goal === 'color') return {
+    prompt: intro + `two ${used[0]} ones?`, answer: total - counts[0] + 2, data: { goal, counts },
+    explain: `The worst luck is pulling out all ${total - counts[0]} of the others first. After that you need two more, so the answer is ${total - counts[0] + 2}.`,
+  };
+  const min = Math.min(...counts);
+  return {
+    prompt: intro + 'at least one of every color?', answer: total - min + 1, data: { goal, counts },
+    explain: `The worst luck is pulling out everything except the rarest color, which is ${total - min} ${thing}. One more settles it, so the answer is ${total - min + 1}.`,
+  };
+}
+
+function solveBuckets(A, B, T) {
+  const seen = new Set(['0,0']);
+  let level = [{ a: 0, b: 0, path: [] }];
+  while (level.length) {
+    const next = [];
+    for (const s of level) {
+      if (s.a === T || s.b === T) return s.path;
+      const ab = Math.min(s.a, B - s.b), ba = Math.min(s.b, A - s.a);
+      for (const [a, b, text] of [
+        [A, s.b, `fill the ${A} oz`], [s.a, B, `fill the ${B} oz`],
+        [0, s.b, `empty the ${A} oz`], [s.a, 0, `empty the ${B} oz`],
+        [s.a - ab, s.b + ab, `pour the ${A} oz into the ${B} oz`],
+        [s.a + ba, s.b - ba, `pour the ${B} oz into the ${A} oz`],
+      ]) {
+        if (seen.has(a + ',' + b)) continue;
+        seen.add(a + ',' + b);
+        next.push({ a, b, path: s.path.concat(`${text} (${a} and ${b})`) });
+      }
+    }
+    level = next;
+  }
+  return null;
+}
+function qBuckets(rand) {
+  for (;;) {
+    const A = rint(rand, 3, 8), B = rint(rand, A + 1, 11), T = rint(rand, 1, B - 1);
+    if (T === A) continue;
+    const path = solveBuckets(A, B, T);
+    if (!path || path.length < 4 || path.length > 8) continue;
+    return {
+      prompt: `You have ${an(A)} ${A} oz bucket, ${an(B)} ${B} oz bucket, and a tap. Neither bucket has markings. What is the fewest steps to get exactly ${T} oz in one bucket?`,
+      hint: 'Filling a bucket, emptying one, or pouring one into the other each counts as one step.',
+      answer: path.length, data: { A, B, T },
+      explain: `It takes ${path.length} steps. The numbers show what is in the ${A} oz and ${B} oz buckets after each one: ${path.join('; ')}.`,
+    };
+  }
+}
+
+function qLiars(rand) {
+  for (;;) {
+    const who = shuffle(QQ_NAMES, rand).slice(0, 3);
+    const said = who.map((name, i) => {
+      const [j, k] = shuffle([0, 1, 2].filter((x) => x !== i), rand);
+      const n = rint(rand, 1, 2);
+      return pick(rand, [
+        { text: `${who[j]} is a liar.`, ok: (t) => !t[j] },
+        { text: `${who[j]} tells the truth.`, ok: (t) => t[j] },
+        { text: `${who[j]} and ${who[k]} are the same type.`, ok: (t) => t[j] === t[k] },
+        { text: `At least one of ${who[j]} and ${who[k]} is a liar.`, ok: (t) => !t[j] || !t[k] },
+        { text: `Exactly ${n === 1 ? 'one' : 'two'} of us ${n === 1 ? 'is a liar' : 'are liars'}.`, ok: (t) => t.filter((x) => !x).length === n },
+      ]);
+    });
+    const all = [];
+    for (let m = 0; m < 8; m++) all.push([0, 1, 2].map((i) => !!(m >> i & 1)));
+    const fits = all.filter((t) => t.every((v, i) => said[i].ok(t) === v));
+    if (fits.length !== 1) continue;
+    const label = (t) => {
+      const honest = who.filter((_, i) => t[i]);
+      return honest.length === 0 ? 'Nobody' : honest.length === 3 ? 'All three' : honest.length === 1 ? `Only ${honest[0]}` : listOf(honest);
+    };
+    const t = fits[0], answer = label(t);
+    const wrong = shuffle(all.map(label).filter((x) => x !== answer), rand).slice(0, 3);
+    return {
+      prompt: 'Each of these three people either always tells the truth or always lies. Who tells the truth?',
+      lines: who.map((n, i) => `${n}: "${said[i].text}"`),
+      answer, choices: shuffle([answer, ...wrong], rand), data: { said, fits: all.filter((x) => x.every((v, i) => said[i].ok(x) === v)).length },
+      explain: `Only one arrangement holds together. ${who.map((n, i) => `${n}'s statement is ${t[i] ? 'true' : 'false'}, so ${n} ${t[i] ? 'tells the truth' : 'is a liar'}`).join('. ')}. Any other combination contradicts at least one statement.`,
+    };
+  }
+}
+
+function qSequence(rand) {
+  const kind = rint(rand, 0, 5);
+  const s = [];
+  let why;
+  if (kind === 0) {
+    const d = rint(rand, 2, 5); let step = rint(rand, 1, 6); s.push(rint(rand, 1, 12));
+    while (s.length < 7) { s.push(s[s.length - 1] + step); step += d; }
+    why = `The gaps grow by ${d} each time, and the next gap is ${s[6] - s[5]}`;
+  } else if (kind === 1) {
+    const m = rint(rand, 2, 3), c = pick(rand, [-1, 1, 2, 3]); s.push(rint(rand, 2, 5));
+    while (s.length < 7) s.push(s[s.length - 1] * m + c);
+    why = `Multiply by ${m}, then ${c < 0 ? 'subtract' : 'add'} ${Math.abs(c)}`;
+  } else if (kind === 2) {
+    const up = rint(rand, 5, 12), down = rint(rand, 1, up - 2); s.push(rint(rand, 3, 20));
+    while (s.length < 7) s.push(s[s.length - 1] + (s.length % 2 ? up : -down));
+    why = `The pattern alternates: add ${up}, then subtract ${down}`;
+  } else if (kind === 3) {
+    const c = pick(rand, [-1, 1, 2, 3, 5]), from = rint(rand, 2, 5);
+    while (s.length < 7) s.push((from + s.length) ** 2 + c);
+    why = `These are square numbers ${c < 0 ? 'minus' : 'plus'} ${Math.abs(c)}. The next is ${from + 6} squared ${c < 0 ? 'minus' : 'plus'} ${Math.abs(c)}`;
+  } else if (kind === 4) {
+    s.push(rint(rand, 1, 5), rint(rand, 6, 10));
+    while (s.length < 7) s.push(s[s.length - 1] + s[s.length - 2]);
+    why = 'Each number is the sum of the two before it';
+  } else {
+    const m = 2, c = rint(rand, 3, 9); s.push(rint(rand, 2, 6));
+    while (s.length < 7) s.push(s.length % 2 ? s[s.length - 1] * m : s[s.length - 1] + c);
+    why = `The pattern alternates: double it, then add ${c}`;
+  }
+  return { prompt: 'What number comes next?', lines: [s.slice(0, 6).join(',  ') + ',  ?'], answer: s[6], data: { s, kind }, explain: `${why}. That gives ${s[6]}.` };
+}
+
+function qScales(rand) {
+  const n = rint(rand, 4, 81);
+  const thing = pick(rand, ['coins', 'pearls', 'keys']);
+  const chain = [n];
+  while (chain[chain.length - 1] > 1) chain.push(Math.ceil(chain[chain.length - 1] / 3));
+  const w = chain.length - 1;
+  return {
+    prompt: `You have ${n} ${thing} that look identical, but one is slightly heavier. Using only a balance scale with two pans, what is the fewest weighings that guarantees you find it?`,
+    answer: w, data: { n },
+    explain: `Split them into three groups as evenly as you can and weigh two groups of equal size. The result tells you which of the three groups holds the heavy one. In the worst case the number left goes ${chain.join(' to ')}, which is ${w} weighings.`,
+  };
+}
+
+function solveBridge(times) {
+  const n = times.length, full = (1 << n) - 1;
+  const best = new Map([[full + ',0', { t: 0, path: [] }]]); // people still on the near side, torch side
+  const done = new Set();
+  for (;;) {
+    let key = null;
+    for (const [k, v] of best) if (!done.has(k) && (key === null || v.t < best.get(key).t)) key = k;
+    if (key === null) return null;
+    done.add(key);
+    const [mask, side] = key.split(',').map(Number), cur = best.get(key);
+    if (mask === 0) return cur;
+    const here = times.map((_, i) => i).filter((i) => !!(mask >> i & 1) === (side === 0));
+    for (let a = 0; a < here.length; a++) for (let b = a; b < here.length; b++) {
+      const group = a === b ? [here[a]] : [here[a], here[b]];
+      const cost = Math.max(...group.map((i) => times[i]));
+      const k = group.reduce((m, i) => m ^ (1 << i), mask) + ',' + (1 - side);
+      if (!best.has(k) || best.get(k).t > cur.t + cost) best.set(k, { t: cur.t + cost, path: cur.path.concat([{ group, side, cost }]) });
+    }
+  }
+}
+function qBridge(rand) {
+  const who = shuffle(QQ_NAMES, rand).slice(0, 4);
+  const times = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12], rand).slice(0, 4).sort((a, b) => a - b);
+  const best = solveBridge(times);
+  return {
+    prompt: 'Four people must cross a bridge at night with one torch. The bridge holds two at most, and nobody can cross without the torch. A pair walks at the slower person\'s pace. What is the fewest minutes to get everyone across?',
+    lines: [who.map((n, i) => `${n}: ${times[i]} min`).join(',  ')],
+    answer: best.t, data: { times },
+    explain: `The best time is ${best.t} minutes: ${best.path.map((s) => `${listOf(s.group.map((i) => who[i]))} ${s.side ? (s.group.length > 1 ? 'return' : 'returns') : (s.group.length > 1 ? 'cross' : 'crosses')} (${s.cost})`).join(', ')}.`,
+  };
+}
+
+function qOrder(rand) {
+  const who = shuffle(QQ_NAMES, rand).slice(0, 5);
+  const real = shuffle(who, rand);
+  const all = permutations(who);
+  const pool = [];
+  for (let i = 0; i < 5; i++) {
+    for (let j = i + 1; j < 5; j++) {
+      const a = real[i], b = real[j];
+      if (j === i + 1) pool.push({ text: `${b} finished right behind ${a}.`, ok: (o) => o.indexOf(b) === o.indexOf(a) + 1 });
+      else {
+        pool.push({ text: `${a} finished ahead of ${b}.`, ok: (o) => o.indexOf(a) < o.indexOf(b) });
+        pool.push({ text: `Exactly ${j - i - 1 === 1 ? 'one person' : (j - i - 1 === 2 ? 'two' : 'three') + ' people'} finished between ${a} and ${b}.`, ok: (o) => Math.abs(o.indexOf(a) - o.indexOf(b)) === j - i });
+      }
+    }
+    for (let p = 0; p < 5; p++) if (p !== i) pool.push({ text: `${real[i]} did not finish ${ORDINALS[p]}.`, ok: (o) => o[p] !== real[i] });
+  }
+  const count = (cl) => all.filter((o) => cl.every((c) => c.ok(o))).length;
+  let clues = [];
+  for (const c of shuffle(pool, rand)) { clues.push(c); if (count(clues) === 1) break; }
+  for (let i = clues.length - 1; i >= 0; i--) {
+    const trial = clues.filter((_, x) => x !== i);
+    if (count(trial) === 1) clues = trial;
+  }
+  const pos = rint(rand, 0, 4);
+  return {
+    prompt: `Five people ran a race with no ties: ${listOf(who)}. Who finished ${ORDINALS[pos]}?`,
+    lines: clues.map((c) => c.text), answer: real[pos], choices: who.slice(), data: { fits: count(clues), real, clues },
+    explain: `Only one order fits every clue: ${real.join(', ')}.`,
+  };
+}
+
+function qSnail(rand) {
+  const up = rint(rand, 3, 9), slip = rint(rand, 1, up - 1), days = rint(rand, 4, 14);
+  const gain = up - slip;
+  const depth = up + (days - 1) * gain - rint(rand, 0, gain - 1);
+  const start = depth - (days - 1) * gain;
+  return {
+    prompt: `A snail is at the bottom of a ${depth} foot well. Each day it climbs ${up} feet, and each night it slips back ${slip}. On which day does it reach the top?`,
+    answer: days, data: { up, slip, depth },
+    explain: `It gains ${plural(gain, 'foot', 'feet')} per full day and night, but it does not slip back once it is out. After ${days - 1} nights it is at ${(days - 1) * gain} feet, with ${start} to go. It climbs that on day ${days}.`,
+  };
+}
+
+function qCounting(rand) {
+  const v = pick(rand, ['shake', 'people', 'knockout']);
+  if (v === 'knockout') {
+    const n = rint(rand, 9, 120);
+    return {
+      prompt: `${n} players enter a knockout tournament. Lose once and you are out. How many matches does it take to find the champion?`,
+      hint: 'If there is an odd number of players in a round, one sits it out.',
+      answer: n - 1, data: { v, n },
+      explain: `Every match knocks out exactly one player, and everyone except the champion has to be knocked out. That is ${n} minus 1, or ${n - 1}.`,
+    };
+  }
+  const n = rint(rand, 6, 20), h = n * (n - 1) / 2;
+  if (v === 'shake') return {
+    prompt: `${n} people meet, and everyone shakes hands with everyone else exactly once. How many handshakes is that?`,
+    answer: h, data: { v, n },
+    explain: `Each of the ${n} people shakes ${n - 1} hands. That counts every handshake twice, so it is ${n} times ${n - 1}, divided by 2, which is ${h}.`,
+  };
+  return {
+    prompt: `Everyone at a party shook hands with everyone else exactly once. There were ${h} handshakes. How many people were there?`,
+    answer: n, data: { v, n, h },
+    explain: `With ${n} people, each shakes ${n - 1} hands, and each handshake is shared by two people. ${n} times ${n - 1}, divided by 2, is ${h}.`,
+  };
+}
+
+function qCalendar(rand) {
+  const [phrase, off] = pick(rand, [
+    ['The day before yesterday was', -2], ['The day after tomorrow is', 2], ['Yesterday was', -1], ['Tomorrow is', 1],
+    ['Three days before yesterday was', -4], ['Two days after tomorrow is', 3], ['Four days after yesterday is', 3], ['Five days before tomorrow was', -4],
+  ]);
+  const today = rint(rand, 0, 6), n = rint(rand, 9, 100), back = rand() < 0.4;
+  const mod = (x) => ((x % 7) + 7) % 7;
+  const ans = mod(today + (back ? -n : n)), left = n % 7;
+  const answer = QQ_DAYS[ans];
+  return {
+    prompt: `${phrase} ${QQ_DAYS[mod(today + off)]}. What day of the week ${back ? `was it ${n} days ago` : `will it be ${n} days from today`}?`,
+    answer, choices: QQ_DAYS.slice(), data: { today, n, back, off, given: mod(today + off) },
+    explain: `Today is ${QQ_DAYS[today]}. ${n} days is ${plural((n - left) / 7, 'full week')}${left ? ` plus ${plural(left, 'day')}, so count ${left} ${back ? 'back' : 'forward'}` : ' exactly, so the day is the same'}. That gives ${answer}.`,
+  };
+}
+
+function lockScore(code, guess) {
+  let placed = 0, moved = 0;
+  for (let i = 0; i < 3; i++) { if (code[i] === guess[i]) placed++; else if (code.includes(guess[i])) moved++; }
+  return [placed, moved];
+}
+function qLock(rand) {
+  const codes = [];
+  for (let i = 0; i < 1000; i++) { const c = String(i).padStart(3, '0'); if (new Set(c).size === 3) codes.push(c); }
+  const fit = (gs) => codes.filter((c) => gs.every((g) => lockScore(c, g.code).join() === g.score.join()));
+  for (;;) {
+    const answer = pick(rand, codes);
+    let gs = [];
+    while (gs.length < 7 && fit(gs).length > 1) {
+      const code = pick(rand, codes), score = lockScore(answer, code);
+      if (score[0] + score[1] < 3) gs.push({ code, score });
+    }
+    if (fit(gs).length !== 1) continue;
+    for (let i = gs.length - 1; i >= 0; i--) { const t = gs.filter((_, x) => x !== i); if (fit(t).length === 1) gs = t; }
+    if (gs.length > 5) continue;
+    const say = ([p, m]) => {
+      if (!p && !m) return 'no digit is in the code';
+      const parts = [];
+      if (p) parts.push(`${p === 1 ? 'one digit is' : 'two digits are'} right and in the right place`);
+      if (m) parts.push(`${m === 1 ? 'one digit is' : 'two digits are'} right but in the wrong place`);
+      return parts.join(', and ');
+    };
+    return {
+      prompt: 'A lock has a three digit code, and all three digits are different. Use these wrong guesses to open it.',
+      lines: gs.map((g) => `${g.code}: ${say(g.score)}.`), hint: 'Digits run from 0 to 9, and the code can start with 0.',
+      answer, data: { fits: fit(gs).length, gs },
+      explain: `The code is ${answer}. It is the only one of the 720 possible codes that fits every line.`,
+    };
+  }
+}
+
+function qAges(rand) {
+  for (;;) {
+    const k = rint(rand, 3, 7), m = rint(rand, 2, k - 1), t = rint(rand, 2, 20);
+    const x = t * (m - 1) / (k - m);
+    if (!Number.isInteger(x) || x < 2 || k * x > 80) continue;
+    const [a, b] = shuffle(QQ_NAMES, rand), older = rand() < 0.5;
+    const times = (n) => (n === 2 ? 'twice' : `${n} times`);
+    return {
+      prompt: `${a} is ${times(k)} as old as ${b}. In ${t} years, ${a} will be ${times(m)} as old as ${b}. How old is ${older ? a : b} now?`,
+      answer: older ? k * x : x, data: { k, m, t, x },
+      explain: `${b} is ${x} and ${a} is ${k * x}. In ${t} years they will be ${x + t} and ${k * x + t}, and ${k * x + t} is ${times(m)} ${x + t}.`,
+    };
+  }
+}
+
+const SYL_TEXT = {
+  all: (x, y) => `All ${x} are ${y}.`, no: (x, y) => `No ${x} are ${y}.`,
+  some: (x, y) => `Some ${x} are ${y}.`, not: (x, y) => `Some ${x} are not ${y}.`,
+};
+const SYL_FORMS = [
+  { p: [['all', 0, 1], ['all', 1, 2]], c: ['all', 0, 2], why: (a, b, c) => `Every one of the ${a} is among the ${b}, and all of those are ${c}. So all ${a} are ${c}.` },
+  { p: [['all', 0, 1], ['no', 1, 2]], c: ['no', 0, 2], why: (a, b, c) => `The ${a} all sit inside the ${b}, and the ${b} never overlap the ${c}. So no ${a} are ${c}.` },
+  { p: [['some', 0, 1], ['all', 1, 2]], c: ['some', 0, 2], why: (a, b, c) => `Take the ${a} that are ${b}. Those must also be ${c}, so some ${a} are ${c}.` },
+  { p: [['some', 0, 1], ['no', 1, 2]], c: ['not', 0, 2], why: (a, b, c) => `Take the ${a} that are ${b}. None of those can be ${c}, so some ${a} are not ${c}.` },
+  { p: [['no', 0, 1], ['all', 2, 1]], c: ['no', 0, 2], why: (a, b, c) => `All ${c} are ${b}, and no ${a} are. So the ${a} and the ${c} cannot overlap.` },
+  { p: [['all', 1, 0], ['some', 1, 2]], c: ['some', 0, 2], why: (a, b, c) => `Take the ${b} that are ${c}. They are also ${a}, so some ${a} are ${c}.` },
+];
+// A "world" says which of the 7 kinds of member exist. Bit i of a kind means it belongs to group i.
+function sylHolds([f, x, y], world) {
+  const both = world.some((m) => (m >> x & 1) && (m >> y & 1)), only = world.some((m) => (m >> x & 1) && !(m >> y & 1));
+  return f === 'all' ? !only : f === 'no' ? !both : f === 'some' ? both : only;
+}
+function sylMust(premises, claim) {
+  for (let w = 1; w < 128; w++) {
+    const world = [1, 2, 3, 4, 5, 6, 7].filter((m) => w >> (m - 1) & 1);
+    if (![0, 1, 2].every((g) => world.some((m) => m >> g & 1))) continue;
+    if (premises.every((p) => sylHolds(p, world)) && !sylHolds(claim, world)) return false;
+  }
+  return true;
+}
+function qGroups(rand) {
+  const w = shuffle(['blips', 'zorks', 'trobs', 'flemps', 'quells', 'snids', 'marns', 'plovs'], rand).slice(0, 3);
+  const f = pick(rand, SYL_FORMS), say = ([k, x, y]) => SYL_TEXT[k](w[x], w[y]);
+  const claims = [];
+  for (const k of ['all', 'no', 'some', 'not']) for (const [x, y] of [[0, 2], [2, 0]]) {
+    if (y < x && (k === 'no' || k === 'some')) continue;
+    claims.push([k, x, y]);
+  }
+  const wrong = shuffle(claims.filter((c) => !sylMust(f.p, c)), rand).slice(0, 3);
+  return {
+    prompt: 'Assume both statements are true, and that every group has at least one member. Which conclusion must also be true?',
+    lines: shuffle(f.p, rand).map(say), answer: say(f.c), choices: shuffle([say(f.c), ...wrong.map(say)], rand),
+    data: { p: f.p, c: f.c, wrong }, explain: f.why(...w) + ' Each of the others could be false.',
+  };
+}
+
+const CLASSICS = [
+  { prompt: 'A farmer must row a wolf, a goat, and a cabbage across a river. The boat holds the farmer and one of them. Left alone, the wolf eats the goat, and the goat eats the cabbage. What is the fewest one-way crossings?', answer: 7,
+    explain: 'Take the goat over and return alone (2). Take the wolf over and bring the goat back (4). Take the cabbage over and return alone (6). Take the goat over (7).' },
+  { prompt: 'Three boxes are labeled Apples, Oranges, and Mixed. Every label is wrong. You take out one piece of fruit at a time without looking inside. What is the fewest pieces you need to label every box correctly?', answer: 1,
+    explain: 'Take one piece from the box labeled Mixed. It cannot be mixed, so that piece tells you what it holds. The other two labels are also wrong, which leaves only one way to place them.' },
+  { prompt: 'Three switches downstairs are off. One controls an old filament bulb upstairs. You can flip switches as much as you like, but you cannot see the bulb from there. What is the fewest trips upstairs to know which switch it is?', answer: 1,
+    explain: 'Turn on the first switch, wait a few minutes, then turn it off. Turn on the second and go up. If the bulb is on, it is the second. If it is off but warm, it is the first. If it is off and cold, it is the third.' },
+  { prompt: 'Two ropes each take exactly 60 minutes to burn, but they burn unevenly. You want to time 45 minutes. How should you start?', answer: 'Light one rope at both ends and the other at one end',
+    choices: ['Light one rope at both ends and the other at one end', 'Light both ropes at both ends', 'Light one rope at one end and mark it three quarters along', 'Light both ropes at one end'],
+    explain: 'The rope lit at both ends is gone in 30 minutes. At that moment, light the other end of the second rope. It has 30 minutes left, so it now burns out in 15. That makes 45.' },
+  { prompt: 'A notebook and a pen cost $1.10 together. The notebook costs $1.00 more than the pen. How many cents does the pen cost?', answer: 5,
+    explain: 'If the pen were 10 cents, the notebook would be $1.10 and the total $1.20. At 5 cents, the notebook is $1.05 and the total is $1.10.' },
+  { prompt: 'A patch of lily pads doubles in size every day. It covers the whole pond on day 30. On which day did it cover half the pond?', answer: 29,
+    explain: 'It doubles each day, so the day before it was full it was half full.' },
+  { prompt: 'Five machines take 5 minutes to make 5 toys. How many minutes do 100 machines take to make 100 toys?', answer: 5,
+    explain: 'Each machine makes one toy in 5 minutes. A hundred machines working side by side make a hundred toys in the same 5 minutes.' },
+  { prompt: 'A farmer has 17 sheep. All but 9 run away. How many are left?', answer: 9, explain: '"All but 9" means that 9 did not run away.' },
+  { prompt: 'A prize is behind one of three doors. You pick a door. The host, who knows where the prize is, always opens a different door with nothing behind it and offers you a switch. What should you do?', answer: 'Switch, it doubles your chances',
+    choices: ['Switch, it doubles your chances', 'Stay, it doubles your chances', 'It makes no difference'],
+    explain: 'Your first pick is right 1 time in 3. The other 2 times in 3, the host has just shown you which remaining door is empty, so switching wins.' },
+  { prompt: 'A clock takes 5 seconds to strike 6 o\'clock, measured from the first strike to the last. How many seconds does it take to strike 12?', answer: 11,
+    explain: 'Six strikes have five gaps, so each gap is 1 second. Twelve strikes have eleven gaps.' },
+  { prompt: 'It takes 3 minutes to saw through a log. How many minutes does it take to cut one log into 5 pieces, one cut at a time?', answer: 12, explain: 'Five pieces need only four cuts, and four cuts at 3 minutes each is 12.' },
+  { prompt: 'You write out every whole number from 1 to 100. How many times do you write the digit 9?', answer: 20,
+    explain: 'It is in the ones place 10 times (9, 19, up to 99) and in the tens place 10 times (90 to 99).' },
+  { prompt: 'Two doors, one safe. One guard always lies and one always tells the truth, and you do not know which is which. You may ask one guard one question. Which question works?', answer: 'Which door would the other guard say is safe?',
+    choices: ['Which door would the other guard say is safe?', 'Which door is safe?', 'Are you the liar?', 'Is the other guard a liar?'],
+    explain: 'Either guard will point to the wrong door. The honest one reports the lie, and the liar lies about the truth. So you take the other door.' },
+  { prompt: 'You are running a race and pass the person in second place. What place are you in now?', answer: 'Second', choices: ['First', 'Second', 'Third'], explain: 'You took their place, so you are second. The leader is still ahead of you.' },
+];
+function qClassic(rand, n) { return Object.assign({ data: {} }, n === undefined ? pick(rand, CLASSICS) : CLASSICS[n % CLASSICS.length]); }
+
+const QUICK_TYPES = [
+  ['Worst Luck', qSocks], ['Two Buckets', qBuckets], ['Truth and Lies', qLiars], ['What Comes Next', qSequence],
+  ['The Balance Scale', qScales], ['The Night Bridge', qBridge], ['Finishing Order', qOrder], ['The Climb', qSnail],
+  ['Count Them Up', qCounting], ['Day by Day', qCalendar], ['Crack the Lock', qLock], ['How Old', qAges],
+  ['Must Be True', qGroups], ['The Classics', qClassic],
+];
+// Every type appears once per block, in a shuffled order, and never two days in a row.
+function blockOrder(block) {
+  const order = shuffle(QUICK_TYPES.map((_, i) => i), mulberry32(hashStr('quick-block-' + block)));
+  return order;
+}
+function quickTypeFor(day) {
+  const n = QUICK_TYPES.length, block = Math.floor(day / n), order = blockOrder(block);
+  if (block > 0) {
+    const prev = blockOrder(block - 1);
+    // The swap below only touches the first two slots, so the previous block's last slot is final.
+    if (order[0] === prev[n - 1]) [order[0], order[1]] = [order[1], order[0]];
+  }
+  return order[day % n];
+}
+function dailyQuick(day, seedStr) {
+  const t = quickTypeFor(day), [title, gen] = QUICK_TYPES[t];
+  return Object.assign({ title }, gen(mulberry32(hashStr('quick-' + seedStr)), Math.floor(day / QUICK_TYPES.length)));
+}
+function practiceQuick(seedStr, avoid) {
+  const rand = mulberry32(hashStr(seedStr));
+  const [title, gen] = pick(rand, QUICK_TYPES.filter(([t]) => t !== avoid));
+  return Object.assign({ title }, gen(rand));
+}
+function quickIsRight(q, text) {
+  const a = String(q.answer), g = String(text).trim();
+  if (q.choices) return g === a;
+  if (q.title === 'Crack the Lock') return g.replace(/\D/g, '') === a;
+  const m = g.replace(/,/g, '').match(/^\D*?(-?\d+(?:\.\d+)?)\D*$/);
+  return !!m && Number(m[1]) === Number(a);
+}
+
 /* ============ App state / UI ============ */
 let currentPuzzle = null;
 let marks = {}; // marks[cat][item][houseIndex] = '' | 'x' | 'o'
@@ -694,11 +1155,87 @@ function loadPuzzle(seed, isDaily) {
   document.getElementById('status').className = 'status';
 }
 
+let quick = null, quickTries = 0;
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function renderQuick() {
+  quickTries = 0;
+  document.getElementById('quickTitle').textContent = quick.title;
+  const body = document.getElementById('quickBody');
+  body.innerHTML = '';
+  body.appendChild(el('p', 'q-prompt', quick.prompt));
+  if (quick.lines) {
+    const ul = el('ul', 'q-lines');
+    quick.lines.forEach((l) => ul.appendChild(el('li', '', l)));
+    body.appendChild(ul);
+  }
+  if (quick.hint) body.appendChild(el('p', 'q-hint', quick.hint));
+
+  const form = el('form', 'q-form');
+  if (quick.choices) {
+    form.classList.add('choices');
+    quick.choices.forEach((c) => {
+      const b = el('button', 'btn-ghost q-choice', c);
+      b.type = 'button';
+      b.addEventListener('click', () => answerQuick(c, b));
+      form.appendChild(b);
+    });
+  } else {
+    const input = el('input', 'q-input');
+    input.id = 'quickInput';
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.placeholder = 'Your answer';
+    input.setAttribute('aria-label', 'Your answer');
+    form.append(input, el('button', 'btn-primary', 'Answer'));
+    form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answerQuick(input.value); });
+  }
+  body.appendChild(form);
+  const res = el('div', 'status');
+  res.id = 'quickStatus';
+  res.setAttribute('role', 'status');
+  body.append(res, el('p', 'q-explain'));
+  body.lastChild.id = 'quickExplain';
+  document.getElementById('quickShow').hidden = false;
+}
+function answerQuick(value, btn) {
+  const res = document.getElementById('quickStatus');
+  quickTries++;
+  if (quickIsRight(quick, value)) {
+    finishQuick(btn);
+    res.textContent = quickTries === 1 ? '✓ Correct on the first try.' : `✓ Correct, in ${quickTries} tries.`;
+    res.className = 'status ok';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  res.textContent = '✕ Not quite. Try again.';
+  res.className = 'status bad';
+}
+function finishQuick(btn) {
+  document.querySelectorAll('#quickBody form button, #quickBody form input').forEach((e) => { e.disabled = true; });
+  document.querySelectorAll('.q-choice').forEach((b) => { if (b === btn || b.textContent === String(quick.answer)) b.classList.add('right'); });
+  document.getElementById('quickExplain').textContent = quick.explain;
+  document.getElementById('quickShow').hidden = true;
+}
+function showQuickAnswer() {
+  finishQuick();
+  const res = document.getElementById('quickStatus');
+  res.textContent = `Answer: ${quick.answer}`;
+  res.className = 'status';
+}
+
 function startDaily() {
   const now = new Date();
   document.getElementById('dateLabel').textContent = now.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   document.getElementById('caseNum').textContent = caseNumber(now);
   loadPuzzle(dateSeed(now), true);
+  quick = dailyQuick(caseNumber(now) - 1, dateSeed(now));
+  renderQuick();
 }
 
 document.getElementById('checkBtn').addEventListener('click', checkSolution);
@@ -707,6 +1244,12 @@ document.getElementById('newCaseBtn').addEventListener('click', () => {
   loadPuzzle('practice-' + Math.random().toString(36).slice(2), false);
   document.getElementById('dateLabel').textContent = 'Practice case (not today\u2019s puzzle)';
   document.getElementById('caseNum').textContent = '-';
+});
+document.getElementById('quickShow').addEventListener('click', showQuickAnswer);
+document.getElementById('quickNew').addEventListener('click', () => {
+  quick = practiceQuick('practice-' + Math.random().toString(36).slice(2), quick.title);
+  document.getElementById('quickHead').textContent = 'Practice Question';
+  renderQuick();
 });
 
 startDaily();
