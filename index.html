@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Daily Deduction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1B1F2A;
+    --ink-2: #242A38;
+    --paper: #F3ECDA;
+    --paper-2: #EAE1CA;
+    --brass: #C08A3E;
+    --brass-light: #DDB273;
+    --rust: #A6432F;
+    --forest: #3F6B4A;
+    --slate: #8890A0;
+    --line: rgba(27, 31, 42, 0.14);
+    --line-paper: rgba(27, 31, 42, 0.16);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ink);
+    background-image:
+      radial-gradient(circle at 15% 10%, rgba(192,138,62,0.06), transparent 40%),
+      radial-gradient(circle at 85% 90%, rgba(192,138,62,0.05), transparent 45%);
+    color: var(--paper);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    padding: 32px 20px 80px;
+  }
+
+  .wrap {
+    max-width: 980px;
+    margin: 0 auto;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 34px;
+    flex-wrap: wrap;
+  }
+
+  .titleblock h1 {
+    font-family: 'Fraunces', serif;
+    font-weight: 700;
+    font-size: clamp(28px, 4vw, 42px);
+    margin: 0 0 4px;
+    letter-spacing: 0.01em;
+  }
+
+  .titleblock .sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--slate);
+  }
+
+  /* seal / signature element */
+  .seal {
+    width: 92px;
+    height: 92px;
+    border-radius: 50%;
+    border: 2px solid var(--brass);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    transform: rotate(-8deg);
+    flex-shrink: 0;
+    position: relative;
+    background: radial-gradient(circle at 35% 30%, rgba(192,138,62,0.14), transparent 70%);
+  }
+  .seal::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border: 1px dashed var(--brass);
+    border-radius: 50%;
+    opacity: 0.6;
+  }
+  .seal .case-no {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--brass-light);
+    text-transform: uppercase;
+  }
+  .seal .case-num {
+    font-family: 'Fraunces', serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--paper);
+    line-height: 1.1;
+  }
+
+  /* ---------- Layout ---------- */
+  .board {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 24px;
+  }
+  @media (max-width: 760px) {
+    .board { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 3px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.35);
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 5px;
+    background: linear-gradient(90deg, var(--brass), var(--rust) 60%, var(--brass));
+  }
+
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 20px 22px 12px;
+    border-bottom: 1px solid var(--line-paper);
+  }
+  .card-head h2 {
+    font-family: 'Fraunces', serif;
+    font-size: 19px;
+    margin: 0;
+    font-weight: 600;
+  }
+  .card-head .count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--rust);
+  }
+
+  /* ---------- Clues ---------- */
+  .clues {
+    list-style: none;
+    margin: 0;
+    padding: 6px 0 14px;
+  }
+  .clues li {
+    display: flex;
+    gap: 12px;
+    padding: 11px 22px;
+    border-bottom: 1px solid var(--line-paper);
+    font-size: 14.5px;
+    line-height: 1.45;
+  }
+  .clues li:last-child { border-bottom: none; }
+  .clues .idx {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    color: var(--brass);
+    flex-shrink: 0;
+    width: 20px;
+  }
+
+  /* ---------- Evidence grid ---------- */
+  .grid-wrap { padding: 18px 22px 22px; }
+  .section-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--rust);
+    margin: 18px 0 8px;
+  }
+  .section-label:first-child { margin-top: 0; }
+
+  table.grid {
+    border-collapse: collapse;
+    width: 100%;
+    margin-bottom: 4px;
+  }
+  table.grid th, table.grid td {
+    border: 1px solid var(--line-paper);
+    text-align: center;
+    padding: 0;
+  }
+  table.grid th {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+    background: var(--paper-2);
+    padding: 6px 4px;
+  }
+  table.grid td.rowhead {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 12.5px;
+    text-align: left;
+    padding: 6px 8px;
+    background: var(--paper-2);
+    white-space: nowrap;
+  }
+  .cell {
+    width: 42px;
+    height: 38px;
+    cursor: pointer;
+    font-size: 17px;
+    font-weight: 700;
+    user-select: none;
+    transition: background 0.12s ease;
+  }
+  .cell:hover { background: rgba(192,138,62,0.14); }
+  .cell.mark-x { color: var(--rust); }
+  .cell.mark-o { color: var(--forest); background: rgba(63,107,74,0.12); }
+
+  /* ---------- Controls ---------- */
+  .controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+  }
+  button {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 13.5px;
+    border: none;
+    border-radius: 3px;
+    padding: 11px 18px;
+    cursor: pointer;
+    transition: transform 0.08s ease, filter 0.12s ease;
+  }
+  button:active { transform: scale(0.97); }
+  .btn-primary { background: var(--ink); color: var(--paper); }
+  .btn-primary:hover { filter: brightness(1.25); }
+  .btn-ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); }
+  .btn-ghost:hover { background: rgba(27,31,42,0.06); }
+
+  .status {
+    margin-top: 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    min-height: 20px;
+  }
+  .status.ok { color: var(--forest); }
+  .status.bad { color: var(--rust); }
+
+  footer {
+    max-width: 980px;
+    margin: 40px auto 0;
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: var(--slate);
+    letter-spacing: 0.04em;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="titleblock">
+      <h1>The Daily Deduction</h1>
+      <div class="sub" id="dateLabel">Loading case</div>
+    </div>
+    <div class="seal">
+      <div class="case-no">Case No.</div>
+      <div class="case-num" id="caseNum">-</div>
+    </div>
+  </header>
+
+  <div class="board">
+    <div class="card">
+      <div class="card-head">
+        <h2>Case Notes</h2>
+        <span class="count" id="clueCount">0 clues</span>
+      </div>
+      <ol class="clues" id="cluesList"></ol>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Evidence Board</h2>
+        <span class="count">click a cell to mark</span>
+      </div>
+      <div class="grid-wrap" id="gridWrap"></div>
+      <div class="controls" style="padding: 0 22px 22px;">
+        <button class="btn-primary" id="checkBtn">Check Solution</button>
+        <button class="btn-ghost" id="clearBtn">Clear Marks</button>
+        <button class="btn-ghost" id="newCaseBtn">New Practice Case</button>
+      </div>
+      <div class="status" id="status" style="padding: 0 22px 20px;"></div>
+    </div>
+  </div>
+
+  <footer>Four houses stand along Ledger Row. Deduce who lives where: mark ● for confirmed, ✕ for ruled out. A fresh case unlocks every day at midnight.</footer>
+</div>
+
+<script>
+/* ============ Seeded RNG ============ */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hashStr(s) {
+  let h = 1779033703 ^ s.length;
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return h >>> 0;
+}
+function shuffle(arr, rand) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function permutations(arr) {
+  if (arr.length <= 1) return [arr];
+  const result = [];
+  for (let i = 0; i < arr.length; i++) {
+    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+    for (const p of permutations(rest)) result.push([arr[i], ...p]);
+  }
+  return result;
+}
+
+/* ============ Puzzle domain ============ */
+const N = 4;
+const CATS = {
+  resident: ['Nadia', 'Omar', 'Priya', 'Felix'],
+  occupation: ['Baker', 'Locksmith', 'Cartographer', 'Violinist'],
+  pet: ['Raven', 'Ferret', 'Tortoise', 'Fox'],
+};
+const CAT_KEYS = Object.keys(CATS);
+const CAT_LABELS = { resident: 'Resident', occupation: 'Occupation', pet: 'Pet' };
+
+function buildSolution(rand) {
+  const solution = { position: [0, 1, 2, 3] };
+  for (const key of CAT_KEYS) solution[key] = shuffle(CATS[key], rand);
+  return solution;
+}
+function indexOf(asn, key, item) { return asn[key].indexOf(item); }
+
+function labelFor(cat, item) {
+  if (cat === 'resident') return item;
+  if (cat === 'occupation') return `The ${item.toLowerCase()}`;
+  if (cat === 'pet') return `The ${item.toLowerCase()} owner`;
+  return item;
+}
+function midLabel(cat, item) {
+  return labelFor(cat, item).replace(/^The /, 'the ');
+}
+function sameText(catA, a, catB, b) {
+  if (catA === 'resident' && catB === 'occupation') return `${a} works as the ${b.toLowerCase()}.`;
+  if (catA === 'resident' && catB === 'pet') return `${a} owns the ${b.toLowerCase()}.`;
+  if (catA === 'occupation' && catB === 'pet') return `The ${a.toLowerCase()} owns the ${b.toLowerCase()}.`;
+  if (catA === 'pet' && catB === 'occupation') return `The ${a.toLowerCase()} owner works as the ${b.toLowerCase()}.`;
+  if (catA === 'occupation' && catB === 'resident') return `${b} works as the ${a.toLowerCase()}.`;
+  if (catA === 'pet' && catB === 'resident') return `${b} owns the ${a.toLowerCase()}.`;
+  return `${labelFor(catA, a)} / ${labelFor(catB, b)}`;
+}
+function negText(catA, a, catB, b) {
+  const subject = labelFor(catA, a);
+  if (catB === 'resident') return `${subject} is not ${b}.`;
+  if (catB === 'occupation') return `${subject} does not work as the ${b.toLowerCase()}.`;
+  if (catB === 'pet') return `${subject} does not own the ${b.toLowerCase()}.`;
+  return `${subject} is not ${labelFor(catB, b)}.`;
+}
+
+function genCluePool(solution) {
+  const pool = [];
+
+  for (let i = 0; i < CAT_KEYS.length; i++) for (let j = 0; j < CAT_KEYS.length; j++) {
+    if (i === j) continue;
+    const catA = CAT_KEYS[i], catB = CAT_KEYS[j];
+    for (let h = 0; h < N; h++) {
+      const a = solution[catA][h], b = solution[catB][h];
+      pool.push({ text: sameText(catA, a, catB, b), check: (asn) => indexOf(asn, catA, a) === indexOf(asn, catB, b) });
+    }
+  }
+
+  for (let i = 0; i < CAT_KEYS.length; i++) for (let j = 0; j < CAT_KEYS.length; j++) {
+    if (i === j) continue;
+    const catA = CAT_KEYS[i], catB = CAT_KEYS[j];
+    for (let h = 0; h < N; h++) {
+      const a = solution[catA][h];
+      for (const b of CATS[catB]) {
+        if (b === solution[catB][h]) continue;
+        pool.push({ text: negText(catA, a, catB, b), check: (asn) => indexOf(asn, catA, a) !== indexOf(asn, catB, b) });
+      }
+    }
+  }
+
+  for (const key of CAT_KEYS) for (let h = 0; h < N; h++) {
+    const item = solution[key][h];
+    pool.push({ text: `${labelFor(key, item)} lives in house ${h + 1}.`, check: (asn) => indexOf(asn, key, item) === h });
+  }
+
+  for (const key of CAT_KEYS) for (let h = 0; h < N; h++) {
+    const actual = solution[key][h];
+    for (const item of CATS[key]) {
+      if (item === actual) continue;
+      pool.push({ text: `${labelFor(key, item)} does not live in house ${h + 1}.`, check: (asn) => indexOf(asn, key, item) !== h });
+    }
+  }
+
+  for (let i = 0; i < CAT_KEYS.length; i++) for (let j = 0; j < CAT_KEYS.length; j++) {
+    if (i === j) continue;
+    const catA = CAT_KEYS[i], catB = CAT_KEYS[j];
+    for (let h = 0; h < N - 1; h++) {
+      const a = solution[catA][h], b = solution[catB][h + 1];
+      pool.push({ text: `${labelFor(catA, a)} lives immediately to the left of ${midLabel(catB, b)}.`, check: (asn) => indexOf(asn, catA, a) + 1 === indexOf(asn, catB, b) });
+    }
+  }
+
+  for (let i = 0; i < CAT_KEYS.length; i++) for (let j = 0; j < CAT_KEYS.length; j++) {
+    if (i === j) continue;
+    const catA = CAT_KEYS[i], catB = CAT_KEYS[j];
+    for (let h = 0; h < N; h++) {
+      const a = solution[catA][h];
+      for (const nb of [h - 1, h + 1].filter((x) => x >= 0 && x < N)) {
+        const b = solution[catB][nb];
+        pool.push({ text: `${labelFor(catA, a)} lives next door to ${midLabel(catB, b)}.`, check: (asn) => Math.abs(indexOf(asn, catA, a) - indexOf(asn, catB, b)) === 1 });
+      }
+    }
+  }
+
+  for (let i = 0; i < CAT_KEYS.length; i++) for (let j = 0; j < CAT_KEYS.length; j++) {
+    if (i === j) continue;
+    const catA = CAT_KEYS[i], catB = CAT_KEYS[j];
+    for (let h1 = 0; h1 < N; h1++) for (let h2 = h1 + 2; h2 < N; h2++) {
+      const a = solution[catA][h1], b = solution[catB][h2];
+      pool.push({ text: `${labelFor(catA, a)} lives somewhere to the left of ${midLabel(catB, b)}.`, check: (asn) => indexOf(asn, catA, a) < indexOf(asn, catB, b) });
+    }
+  }
+
+  for (let h = 1; h < N - 1; h++) {
+    const leftH = h - 1, rightH = h + 1;
+    for (const midKey of CAT_KEYS) {
+      const mid = solution[midKey][h];
+      for (const k1 of CAT_KEYS) {
+        if (k1 === midKey) continue;
+        for (const k2 of CAT_KEYS) {
+          if (k2 === midKey || k2 === k1) continue;
+          const left = solution[k1][leftH], right = solution[k2][rightH];
+          pool.push({
+            text: `${labelFor(midKey, mid)} lives between ${midLabel(k1, left)} and ${midLabel(k2, right)}.`,
+            check: (asn) => {
+              const m = indexOf(asn, midKey, mid), l = indexOf(asn, k1, left), r = indexOf(asn, k2, right);
+              return (l < m && m < r) || (r < m && m < l);
+            },
+          });
+        }
+      }
+    }
+  }
+
+  for (const key of CAT_KEYS) for (const h of [0, N - 1]) {
+    const item = solution[key][h];
+    pool.push({
+      text: h === 0 ? `${labelFor(key, item)} lives in the first house.` : `${labelFor(key, item)} lives in the last house.`,
+      check: (asn) => indexOf(asn, key, item) === h,
+    });
+  }
+
+  const seen = new Set();
+  return pool.filter((c) => (seen.has(c.text) ? false : (seen.add(c.text), true)));
+}
+
+function allAssignments() {
+  const perms = {};
+  for (const key of CAT_KEYS) perms[key] = permutations(CATS[key]);
+  const combos = [];
+  for (const r of perms.resident) for (const o of perms.occupation) for (const p of perms.pet) {
+    combos.push({ resident: r, occupation: o, pet: p });
+  }
+  return combos;
+}
+function countSolutions(clues, allAsn) {
+  let count = 0;
+  for (const asn of allAsn) {
+    if (clues.every((c) => c.check(asn))) { count++; if (count > 1) break; }
+  }
+  return count;
+}
+
+function generatePuzzle(seedStr) {
+  const rand = mulberry32(hashStr(seedStr));
+  const solution = buildSolution(rand);
+  const pool = shuffle(genCluePool(solution), rand);
+  const allAsn = allAssignments();
+
+  const chosen = [];
+  for (const clue of pool) {
+    chosen.push(clue);
+    if (countSolutions(chosen, allAsn) === 1) break;
+  }
+  let minimal = chosen.slice();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < minimal.length; i++) {
+      const trial = minimal.slice(0, i).concat(minimal.slice(i + 1));
+      if (countSolutions(trial, allAsn) === 1) { minimal = trial; changed = true; break; }
+    }
+  }
+  return { solution, clues: shuffle(minimal, rand) };
+}
+
+/* ============ App state / UI ============ */
+let currentPuzzle = null;
+let marks = {}; // marks[cat][item][houseIndex] = '' | 'x' | 'o'
+
+function dateSeed(d) {
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+function caseNumber(d) {
+  // Count calendar days in UTC so daylight saving time cannot shift the number.
+  const today = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((today - Date.UTC(2026, 0, 1)) / 86400000) + 1;
+  return Math.max(1, days);
+}
+
+function initMarks() {
+  marks = {};
+  for (const key of CAT_KEYS) {
+    marks[key] = {};
+    for (const item of CATS[key]) marks[key][item] = Array(N).fill('');
+  }
+}
+
+function renderClues() {
+  const list = document.getElementById('cluesList');
+  list.innerHTML = '';
+  currentPuzzle.clues.forEach((c, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="idx">${i + 1}.</span><span>${c.text}</span>`;
+    list.appendChild(li);
+  });
+  document.getElementById('clueCount').textContent = `${currentPuzzle.clues.length} clues`;
+}
+
+function renderGrid() {
+  const wrap = document.getElementById('gridWrap');
+  wrap.innerHTML = '';
+  for (const key of CAT_KEYS) {
+    const label = document.createElement('div');
+    label.className = 'section-label';
+    label.textContent = CAT_LABELS[key];
+    wrap.appendChild(label);
+
+    const table = document.createElement('table');
+    table.className = 'grid';
+    const thead = document.createElement('tr');
+    thead.appendChild(document.createElement('th'));
+    for (let h = 0; h < N; h++) {
+      const th = document.createElement('th');
+      th.textContent = `H${h + 1}`;
+      thead.appendChild(th);
+    }
+    table.appendChild(thead);
+
+    CATS[key].forEach((item) => {
+      const tr = document.createElement('tr');
+      const rowhead = document.createElement('td');
+      rowhead.className = 'rowhead';
+      rowhead.textContent = item;
+      tr.appendChild(rowhead);
+      for (let h = 0; h < N; h++) {
+        const td = document.createElement('td');
+        td.className = 'cell';
+        td.dataset.cat = key;
+        td.dataset.item = item;
+        td.dataset.house = h;
+        updateCellVisual(td);
+        td.addEventListener('click', () => {
+          const cur = marks[key][item][h];
+          const next = cur === '' ? 'x' : cur === 'x' ? 'o' : '';
+          marks[key][item][h] = next;
+          updateCellVisual(td);
+          document.getElementById('status').textContent = '';
+          document.getElementById('status').className = 'status';
+        });
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    });
+    wrap.appendChild(table);
+  }
+}
+
+function updateCellVisual(td) {
+  const { cat, item, house } = td.dataset;
+  const v = marks[cat][item][house];
+  td.classList.remove('mark-x', 'mark-o');
+  if (v === 'x') { td.textContent = '✕'; td.classList.add('mark-x'); }
+  else if (v === 'o') { td.textContent = '●'; td.classList.add('mark-o'); }
+  else td.textContent = '';
+}
+
+function checkSolution() {
+  const status = document.getElementById('status');
+  const sol = currentPuzzle.solution;
+  let complete = true;
+  let correct = true;
+  for (const key of CAT_KEYS) {
+    for (let h = 0; h < N; h++) {
+      const oItems = CATS[key].filter((item) => marks[key][item][h] === 'o');
+      if (oItems.length !== 1) { complete = false; continue; }
+      if (oItems[0] !== sol[key][h]) correct = false;
+    }
+  }
+  if (!complete) {
+    status.textContent = 'Mark exactly one ● per house in each grid to check your solution.';
+    status.className = 'status bad';
+    return;
+  }
+  if (correct) {
+    status.textContent = '✓ Case closed. Every deduction checks out.';
+    status.className = 'status ok';
+  } else {
+    status.textContent = '✕ Not quite. One or more placements are off. Keep deducing.';
+    status.className = 'status bad';
+  }
+}
+
+function loadPuzzle(seed, isDaily) {
+  currentPuzzle = generatePuzzle(seed);
+  initMarks();
+  renderClues();
+  renderGrid();
+  document.getElementById('status').textContent = '';
+  document.getElementById('status').className = 'status';
+}
+
+function startDaily() {
+  const now = new Date();
+  document.getElementById('dateLabel').textContent = now.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  document.getElementById('caseNum').textContent = caseNumber(now);
+  loadPuzzle(dateSeed(now), true);
+}
+
+document.getElementById('checkBtn').addEventListener('click', checkSolution);
+document.getElementById('clearBtn').addEventListener('click', () => { initMarks(); renderGrid(); document.getElementById('status').textContent = ''; document.getElementById('status').className = 'status'; });
+document.getElementById('newCaseBtn').addEventListener('click', () => {
+  loadPuzzle('practice-' + Math.random().toString(36).slice(2), false);
+  document.getElementById('dateLabel').textContent = 'Practice case (not today\u2019s puzzle)';
+  document.getElementById('caseNum').textContent = '-';
+});
+
+startDaily();
+</script>
+</body>
+</html>
