@@ -8,9 +8,13 @@ Each day has two parts.
 
 **The Case:** four houses stand on Ledger Row. Use the clues to work out who lives in each one, what they do, and which pet they own.
 
-## Run it
+Progress and streaks are saved in your browser. A day counts toward the streak once both parts are finished.
 
-Open `index.html` in any browser. There is no build step and no backend.
+## Play it
+
+https://khoerburger.github.io/daily-deduction/
+
+To run a copy, open `index.html` in any browser. There is no build step and no backend.
 
 ## Test it
 

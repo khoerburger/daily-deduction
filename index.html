@@ -165,6 +165,18 @@
   button:disabled:active { transform: none; }
   [hidden] { display: none !important; }
 
+  /* ---------- Progress ---------- */
+  .progress {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: -10px 0 22px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+  }
+  .progress .streak { color: var(--brass-light); font-weight: 700; }
+  .progress .note { color: var(--slate); }
+
   /* ---------- Quick Question ---------- */
   .quick { margin-bottom: 24px; }
   .q-body { padding: 18px 22px 0; }
@@ -316,6 +328,10 @@
     </div>
   </header>
 
+  <div class="progress" aria-live="polite">
+    <span id="pQuick"></span><span id="pCase"></span><span class="streak" id="pStreak"></span><span class="note" id="pNote"></span>
+  </div>
+
   <section class="card quick">
     <div class="card-head">
       <h2 id="quickHead">Quick Question</h2>
@@ -325,6 +341,7 @@
     <div class="controls q-controls">
       <button class="btn-ghost" id="quickShow">Show Answer</button>
       <button class="btn-ghost" id="quickNew">New Practice Question</button>
+      <button class="btn-ghost" id="quickBack" hidden>Back to Today's Question</button>
     </div>
   </section>
 
@@ -347,12 +364,13 @@
         <button class="btn-primary" id="checkBtn">Check Solution</button>
         <button class="btn-ghost" id="clearBtn">Clear Marks</button>
         <button class="btn-ghost" id="newCaseBtn">New Practice Case</button>
+        <button class="btn-ghost" id="caseBack" hidden>Back to Today's Case</button>
       </div>
       <div class="status" id="status" style="padding: 0 22px 20px;"></div>
     </div>
   </div>
 
-  <footer>The Case: four houses stand along Ledger Row. Tap a cell once for ✕ (ruled out), twice for ● (confirmed). Tap a clue to cross it off. A new question and a new case unlock every day at midnight.</footer>
+  <footer>The Case: four houses stand along Ledger Row. Tap a cell once for ✕ (ruled out), twice for ● (confirmed). Tap a clue to cross it off. Progress is saved in this browser. A new question and a new case unlock every day at midnight.</footer>
 </div>
 
 <script>
@@ -1005,6 +1023,56 @@ function quickIsRight(q, text) {
 }
 
 /* ============ App state / UI ============ */
+/* ============ Saved progress (this browser only) ============ */
+const SAVE_KEY = 'daily-deduction-v1';
+let today = null; // { seed, num } for the daily puzzle that is loaded
+let day = null;   // today's progress
+let streak = { count: 0, best: 0, last: 0 };
+
+function freshDay(seed) { return { seed, marks: null, used: [], caseDone: false, tries: 0, wrong: [], quickDone: '' }; }
+function validMarks(m) {
+  return !!m && CAT_KEYS.every((k) => m[k] && CATS[k].every((i) =>
+    Array.isArray(m[k][i]) && m[k][i].length === N && m[k][i].every((v) => v === '' || v === 'x' || v === 'o')));
+}
+function loadSave() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { /* storage blocked or damaged: start fresh */ }
+  day = freshDay(today.seed);
+  streak = { count: 0, best: 0, last: 0 };
+  if (!saved || typeof saved !== 'object') return;
+  const s = saved.streak, d = saved.day;
+  if (s && [s.count, s.best, s.last].every(Number.isInteger)) streak = { count: s.count, best: s.best, last: s.last };
+  if (d && d.seed === today.seed) {
+    if (validMarks(d.marks)) day.marks = d.marks;
+    if (Array.isArray(d.used)) day.used = d.used.filter(Number.isInteger);
+    if (Array.isArray(d.wrong)) day.wrong = d.wrong.map(String);
+    if (Number.isInteger(d.tries)) day.tries = d.tries;
+    if (d.quickDone === 'right' || d.quickDone === 'shown') day.quickDone = d.quickDone;
+    day.caseDone = d.caseDone === true;
+  }
+}
+function save() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ day, streak })); } catch (e) { /* storage blocked: play on without saving */ }
+}
+// A day counts once the case is solved and the question is finished.
+function recordProgress() {
+  if (day.caseDone && day.quickDone && streak.last < today.num) {
+    streak.count = streak.last === today.num - 1 ? streak.count + 1 : 1;
+    streak.best = Math.max(streak.best, streak.count);
+    streak.last = today.num;
+  }
+  save();
+  renderProgress();
+}
+function renderProgress() {
+  const live = streak.last >= today.num - 1 ? streak.count : 0;
+  const done = day.caseDone && day.quickDone;
+  document.getElementById('pQuick').textContent = `${day.quickDone ? '✓' : '○'} Question`;
+  document.getElementById('pCase').textContent = `${day.caseDone ? '✓' : '○'} Case`;
+  document.getElementById('pStreak').textContent = `Streak: ${plural(live, 'day')}` + (streak.best > live ? ` (best ${streak.best})` : '');
+  document.getElementById('pNote').textContent = done ? 'All done for today. New puzzles at midnight.' : 'Finish both to count today.';
+}
+
 let currentPuzzle = null;
 let marks = {}; // marks[cat][item][houseIndex] = '' | 'x' | 'o'
 
@@ -1033,10 +1101,17 @@ function renderClues() {
     const li = document.createElement('li');
     const btn = document.createElement('button');
     btn.className = 'clue';
-    btn.setAttribute('aria-pressed', 'false');
+    const used = currentPuzzle.daily && day.used.includes(i);
+    btn.classList.toggle('used', used);
+    btn.setAttribute('aria-pressed', String(used));
     btn.innerHTML = `<span class="idx">${i + 1}.</span><span class="txt">${c.text}</span>`;
     btn.addEventListener('click', () => {
-      btn.setAttribute('aria-pressed', String(btn.classList.toggle('used')));
+      const on = btn.classList.toggle('used');
+      btn.setAttribute('aria-pressed', String(on));
+      if (currentPuzzle.daily) {
+        day.used = day.used.filter((x) => x !== i).concat(on ? [i] : []);
+        save();
+      }
     });
     li.appendChild(btn);
     list.appendChild(li);
@@ -1105,6 +1180,7 @@ function tapCell(key, item, h) {
   marks[key][item][h] = cur === '' ? 'x' : cur === 'x' ? 'o' : '';
   setStatus('');
   updateCells();
+  if (currentPuzzle.daily) { day.marks = marks; save(); }
 }
 
 function updateCells() {
@@ -1120,6 +1196,7 @@ function updateCells() {
   });
 }
 
+const CASE_CLOSED = '✓ Case closed. Every deduction checks out.';
 function checkSolution() {
   const status = document.getElementById('status');
   const sol = currentPuzzle.solution;
@@ -1138,8 +1215,9 @@ function checkSolution() {
     return;
   }
   if (correct) {
-    status.textContent = '✓ Case closed. Every deduction checks out.';
+    status.textContent = CASE_CLOSED;
     status.className = 'status ok';
+    if (currentPuzzle.daily) { day.caseDone = true; recordProgress(); }
   } else {
     status.textContent = '✕ Not quite. One or more placements are off. Keep deducing.';
     status.className = 'status bad';
@@ -1147,12 +1225,15 @@ function checkSolution() {
 }
 
 function loadPuzzle(seed, isDaily) {
-  currentPuzzle = generatePuzzle(seed);
+  currentPuzzle = Object.assign(generatePuzzle(seed), { daily: isDaily });
   initMarks();
+  if (isDaily && day.marks) marks = day.marks;
   renderClues();
   renderGrid();
-  document.getElementById('status').textContent = '';
-  document.getElementById('status').className = 'status';
+  document.getElementById('caseBack').hidden = isDaily;
+  const full = CAT_KEYS.every((k) => CATS[k].every((i) => marks[k][i].includes('o')));
+  if (isDaily && day.caseDone && full) setStatus(CASE_CLOSED, 'ok');
+  else setStatus('');
 }
 
 let quick = null, quickTries = 0;
@@ -1163,7 +1244,9 @@ function el(tag, cls, text) {
   return e;
 }
 function renderQuick() {
-  quickTries = 0;
+  quickTries = quick.daily ? day.tries : 0;
+  document.getElementById('quickHead').textContent = quick.daily ? 'Quick Question' : 'Practice Question';
+  document.getElementById('quickBack').hidden = !!quick.daily;
   document.getElementById('quickTitle').textContent = quick.title;
   const body = document.getElementById('quickBody');
   body.innerHTML = '';
@@ -1202,23 +1285,35 @@ function renderQuick() {
   body.append(res, el('p', 'q-explain'));
   body.lastChild.id = 'quickExplain';
   document.getElementById('quickShow').hidden = false;
+  if (!quick.daily) return;
+  document.querySelectorAll('.q-choice').forEach((b) => { if (day.wrong.includes(b.textContent)) b.disabled = true; });
+  if (day.quickDone === 'right') showQuickRight();
+  else if (day.quickDone === 'shown') showQuickAnswer();
+}
+function showQuickRight() {
+  finishQuick();
+  const res = document.getElementById('quickStatus');
+  res.textContent = quickTries === 1 ? '✓ Correct on the first try.' : `✓ Correct, in ${quickTries} tries.`;
+  res.className = 'status ok';
 }
 function answerQuick(value, btn) {
   const res = document.getElementById('quickStatus');
   quickTries++;
   if (quickIsRight(quick, value)) {
-    finishQuick(btn);
-    res.textContent = quickTries === 1 ? '✓ Correct on the first try.' : `✓ Correct, in ${quickTries} tries.`;
-    res.className = 'status ok';
+    showQuickRight();
+    if (quick.daily) { day.tries = quickTries; day.quickDone = 'right'; recordProgress(); }
     return;
   }
   if (btn) btn.disabled = true;
+  if (quick.daily) { day.tries = quickTries; if (btn) day.wrong.push(value); save(); }
   res.textContent = '✕ Not quite. Try again.';
   res.className = 'status bad';
 }
-function finishQuick(btn) {
+function finishQuick() {
   document.querySelectorAll('#quickBody form button, #quickBody form input').forEach((e) => { e.disabled = true; });
-  document.querySelectorAll('.q-choice').forEach((b) => { if (b === btn || b.textContent === String(quick.answer)) b.classList.add('right'); });
+  document.querySelectorAll('.q-choice').forEach((b) => { if (b.textContent === String(quick.answer)) b.classList.add('right'); });
+  const input = document.getElementById('quickInput');
+  if (input) input.value = quick.answer;
   document.getElementById('quickExplain').textContent = quick.explain;
   document.getElementById('quickShow').hidden = true;
 }
@@ -1227,19 +1322,36 @@ function showQuickAnswer() {
   const res = document.getElementById('quickStatus');
   res.textContent = `Answer: ${quick.answer}`;
   res.className = 'status';
+  if (quick.daily && !day.quickDone) { day.quickDone = 'shown'; recordProgress(); }
 }
 
+function showDailyCase() {
+  const [y, m, d] = today.seed.split('-').map(Number);
+  document.getElementById('dateLabel').textContent = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  document.getElementById('caseNum').textContent = today.num;
+  loadPuzzle(today.seed, true);
+}
+function showDailyQuick() {
+  quick = Object.assign(dailyQuick(today.num - 1, today.seed), { daily: true });
+  renderQuick();
+}
 function startDaily() {
   const now = new Date();
-  document.getElementById('dateLabel').textContent = now.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  document.getElementById('caseNum').textContent = caseNumber(now);
-  loadPuzzle(dateSeed(now), true);
-  quick = dailyQuick(caseNumber(now) - 1, dateSeed(now));
-  renderQuick();
+  today = { seed: dateSeed(now), num: caseNumber(now) };
+  loadSave();
+  renderProgress();
+  showDailyCase();
+  showDailyQuick();
 }
 
 document.getElementById('checkBtn').addEventListener('click', checkSolution);
-document.getElementById('clearBtn').addEventListener('click', () => { initMarks(); renderClues(); renderGrid(); setStatus(''); });
+document.getElementById('clearBtn').addEventListener('click', () => {
+  initMarks();
+  if (currentPuzzle.daily) { day.marks = null; day.used = []; save(); }
+  renderClues();
+  renderGrid();
+  setStatus('');
+});
 document.getElementById('newCaseBtn').addEventListener('click', () => {
   loadPuzzle('practice-' + Math.random().toString(36).slice(2), false);
   document.getElementById('dateLabel').textContent = 'Practice case (not today\u2019s puzzle)';
@@ -1248,8 +1360,13 @@ document.getElementById('newCaseBtn').addEventListener('click', () => {
 document.getElementById('quickShow').addEventListener('click', showQuickAnswer);
 document.getElementById('quickNew').addEventListener('click', () => {
   quick = practiceQuick('practice-' + Math.random().toString(36).slice(2), quick.title);
-  document.getElementById('quickHead').textContent = 'Practice Question';
   renderQuick();
+});
+document.getElementById('quickBack').addEventListener('click', showDailyQuick);
+document.getElementById('caseBack').addEventListener('click', showDailyCase);
+// Coming back to a page left open overnight loads the new day.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && dateSeed(new Date()) !== today.seed) startDaily();
 });
 
 startDaily();
